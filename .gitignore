@@ -1,4 +1,4 @@
-# Audio data (MIMII DG, download separately)
+# MAFAULDA microphone data (main.py downloads it)
 data/*
 !data/.gitkeep
 

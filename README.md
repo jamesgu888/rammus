@@ -64,7 +64,7 @@ RMS only wins on ball faults.
 
 ## Caveats
 
-- There are only 49 healthy recordings, so each test uses 11 of them, and the confidence interval on the RAMMUS - RMS difference for a single split is wide.
+- There are only 49 healthy recordings, so each split tests on just 11 of them, and results move between splits (RAMMUS 0.81 to 0.87, RMS 0.67 to 0.78).
 - Some heavy imbalance recordings have a loud knock every revolution that any detector catches.
 - File dates suggest misalignment was recorded on a different day from the healthy recordings, which may make it easier to tell apart.
 
