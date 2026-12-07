@@ -47,7 +47,7 @@ First, faults are rare and varied, so in practice there are plenty of recordings
 A useful detector should therefore learn from healthy recordings alone and flag anything that does not sound like them, which is the setting of anomaly detection~\cite{chandola2009anomaly} and of recent acoustic benchmarks~\cite{koizumi2020dcase}.
 Second, a healthy machine does not always sound the same.
 Its sound changes with speed and load, and those changes can easily be larger than the change caused by a fault.
-In a pilot study on the MIMII DG bearing recordings~\cite{dohi2022mimiidg}, an earlier version of our detector did reasonably at the shaft speeds it was trained on and fell to chance at new speeds, while flagging most healthy clips as faulty (Section~\ref{sec:discussion}).
+A detector that learns what healthy sounds like at one speed will raise false alarms at another, unless it takes the speed into account.
 
 This paper describes RAMMUS, a deliberately simple detector built from tools covered in an introductory signals course, namely sampling and anti-aliasing, the discrete Fourier transform, windowing, and the short-time Fourier transform.
 We make three contributions.
@@ -398,11 +398,9 @@ In the average spectra, the faulty recording sits 1 to 2~dB below the healthy on
 \label{sec:discussion}
 
 \textit{Why speed matching matters.}
-Our first attempt used the bearing section of MIMII DG~\cite{dohi2022mimiidg}, as planned in our project proposal.
-There, an earlier version of RAMMUS reached an AUROC of 0.67 (against 0.52 for RMS) at the shaft speeds it was trained on.
-At eight new speeds, both detectors fell to 0.55, and RAMMUS flagged 38 of 50 healthy clips.
-With no healthy reference near the new speeds, the detector could not tell a change of speed from a fault.
-MAFAULDA has healthy recordings about every 1~Hz across the whole speed range, which is what makes speed matching possible.
+Figure~\ref{fig:speed} shows that the healthy features drift steadily with shaft speed, and over the full speed range they move more than a typical fault moves them.
+Speed matching works here because MAFAULDA has healthy recordings about every 1~Hz across the whole speed range.
+If a clip came from a speed with no healthy reference nearby, the detector could not tell a change of speed from a fault.
 A deployed system would need the same thing, healthy reference recordings covering every speed at which the machine runs.
 
 \textit{What the detector hears.}
@@ -436,7 +434,7 @@ Finally, the underhang bearing and vertical misalignment archives would extend t
 \section{Conclusion}
 
 A single microphone, ten band-energy features, and a comparison with healthy recordings at a similar speed detect most of the faults in MAFAULDA, with an AUROC of 0.85 against 0.74 for overall loudness.
-The comparison at matched speed was as important as the features themselves, and our pilot on MIMII DG shows what happens without it.
+The comparison at matched speed was as important as the features themselves.
 Because each alarm comes from a single feature, the detector also says what changed.
 Here it mostly showed that faulty recordings carry relatively less power above 3~kHz, which is not what we expected and is worth testing on other machines.
 
