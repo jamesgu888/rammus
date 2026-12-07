@@ -17,7 +17,7 @@
 
 \begin{document}
 
-\title{RAMMUS: Detecting Faults in a Rotating Machine\\from Microphone Recordings with Speed-Matched\\Band-Energy Features}
+\title{Detecting Faults in a Rotating Machine\\from Microphone Recordings with Speed-Matched\\Band-Energy Features}
 
 \author{\IEEEauthorblockN{James Gu, Tristan Zhu, and Jeffrey Li}
 \IEEEauthorblockA{Department of Electrical Engineering, Stanford University\\
@@ -27,17 +27,17 @@ EE102A Final Project, Autumn 2026}}
 
 \begin{abstract}
 We ask whether a single microphone can tell a faulty rotating machine from a healthy one when the detector has only ever heard the healthy machine.
-Our detector, RAMMUS, takes short-time Fourier transforms of each one-second clip, measures the share of power in five octave-spaced bands, and summarizes each share by its median and 95th percentile over the clip.
+Our detector, RAMMUS (Rotational Anomaly Monitoring in Motors Using Sound), takes short-time Fourier transforms of each one-second clip, measures the share of power in five octave-spaced bands, and summarizes each share by its median and 95th percentile over the clip.
 A clip's score is the largest absolute $z$-score of these ten features relative to healthy recordings made at the closest shaft speeds.
 On the microphone channel of the MAFAULDA database (1092 recordings, 49 of them healthy, shaft speeds from 12 to 62~Hz), RAMMUS reaches an AUROC of 0.85 (range 0.81 to 0.87 over five random splits), compared with 0.74 for a baseline that uses only the clip's RMS amplitude.
-Comparing against healthy recordings at a similar speed matters as much as the choice of features: without it, the two detectors drop to 0.73 and 0.66.
+Comparing against healthy recordings at a similar speed matters as much as the choice of features. Without it, the two detectors drop to 0.73 and 0.66.
 RAMMUS is strongest on bearing cage and outer race faults (0.91 and 0.90) and shaft misalignment (0.93), and weakest on bearing ball faults (0.69), the one fault type where the RMS baseline does better.
 Most alarms come from a drop in the steady share of power above 3~kHz rather than from added high-frequency bursts.
 \end{abstract}
 
 \section{Introduction}
 
-Motors, pumps, and fans fail gradually, and most of the warning signs are mechanical: a worn bearing, a shaft that is slightly out of line, a rotor that is out of balance.
+Motors, pumps, and fans fail gradually, and most of the warning signs are mechanical, such as a worn bearing, a shaft that is slightly out of line, or a rotor that is out of balance.
 The standard way to catch these is to bolt accelerometers to the machine and analyze the vibration~\cite{randall2011tutorial,lei2020review}.
 Accelerometers work well, but they have to be mounted on each machine, close to the part being watched.
 A microphone is cheap and does not need to touch anything, so it is natural to ask how much of the same information reaches the air.
@@ -49,7 +49,7 @@ Second, a healthy machine does not always sound the same.
 Its sound changes with speed and load, and those changes can easily be larger than the change caused by a fault.
 In a pilot study on the MIMII DG bearing recordings~\cite{dohi2022mimiidg}, an earlier version of our detector did reasonably at the shaft speeds it was trained on and fell to chance at new speeds, while flagging most healthy clips as faulty (Section~\ref{sec:discussion}).
 
-This paper describes RAMMUS (Rotational Anomaly Monitoring in Motors Using Sound), a deliberately simple detector built from tools covered in an introductory signals course: sampling and anti-aliasing, the discrete Fourier transform, windowing, and the short-time Fourier transform.
+This paper describes RAMMUS, a deliberately simple detector built from tools covered in an introductory signals course, namely sampling and anti-aliasing, the discrete Fourier transform, windowing, and the short-time Fourier transform.
 We make three contributions.
 \begin{itemize}
 \item We describe a detector based on band-energy shares that has ten features, no trained model, and reports which feature set off each alarm.
@@ -80,14 +80,14 @@ MIMII DG~\cite{dohi2022mimiidg} added deliberate shifts in operating conditions,
 
 \textit{Handling speed.}
 In vibration analysis, the usual way to remove the effect of speed is order tracking, which resamples the signal so that frequency is measured in multiples of the shaft rate~\cite{fyfe1997order}.
-We take a simpler route that does not change the signal: we compare each clip only with healthy recordings made at nearby speeds.
+We take a simpler route that does not change the signal, comparing each clip only with healthy recordings made at nearby speeds.
 
 \section{Data}
 \label{sec:data}
 
 MAFAULDA was recorded on a SpectraQuest Machinery Fault Simulator, in which a 0.25~hp DC motor turns a 16~mm shaft carrying a rotor, supported by two bearings 390~mm apart~\cite{mafaulda}.
 Each recording lasts 5~s and is sampled at 50~kHz, and the shaft speed is held fixed during a recording.
-The database provides eight channels per recording: a tachometer, three accelerometer axes at each bearing, and a Shure SM81 microphone rated for 20~Hz to 20~kHz.
+The database provides eight channels per recording, which are a tachometer, three accelerometer axes at each bearing, and a Shure SM81 microphone rated for 20~Hz to 20~kHz.
 We use only the microphone.
 Each file is named after the shaft's rotation frequency, which we use as the known shaft speed.
 
@@ -122,7 +122,7 @@ Total & & 1092 & 5460 \\
 In the raw healthy recordings we inspected, a narrow tone at 22.0~kHz carries more than 80\% of the microphone signal's power.
 It lies above the microphone's rated range, and we believe it is electrical pickup rather than sound from the machine.
 We low-pass filter and downsample each recording by a factor of two to $f_s = 25$~kHz with a polyphase filter (\texttt{scipy.signal.resample\_poly}~\cite{virtanen2020scipy}), which removes the tone and sets the Nyquist frequency to 12.5~kHz.
-The filter matters: without it, the 22.0~kHz tone would alias to $25 - 22.0 = 3.0$~kHz and land inside one of our bands~\cite{oppenheim2010dtsp}.
+The filter matters. Without it, the 22.0~kHz tone would alias to $25 - 22.0 = 3.0$~kHz and land inside one of our bands~\cite{oppenheim2010dtsp}.
 We then cut each recording into five non-overlapping clips of $L = 25{,}000$ samples (1~s).
 
 \section{Method}
@@ -166,7 +166,7 @@ They differ only in the features.
 \subsection{Short-time spectrum}
 
 Let $x[n]$, $n = 0, \dots, L-1$, be a clip with its mean removed.
-We split it into frames of $N = 1024$ samples (41~ms) with a hop of $H = 512$ samples, multiply each frame by a Hann window $w[n]$, and take its DFT~\cite{allen1977stft}:
+We split it into frames of $N = 1024$ samples (41~ms) with a hop of $H = 512$ samples, multiply each frame by a Hann window $w[n]$, and take its DFT~\cite{allen1977stft},
 \begin{equation}
 X_m[k] = \sum_{n=0}^{N-1} w[n]\, x[n + mH]\, e^{-j 2\pi k n / N},
 \end{equation}
@@ -189,7 +189,7 @@ Scaling the clip by a constant scales every $P_m[k]$ by the same amount and leav
 \subsection{Clip features}
 
 A clip's 47 frames give 47 values of each share.
-We keep two numbers per band: the median over frames, which tracks the steady sound, and the 95th percentile, which rises when a band gets briefly louder in a few frames, as it would for a knock or an impact.
+We keep two numbers per band, the median over frames, which tracks the steady sound, and the 95th percentile, which rises when a band gets briefly louder in a few frames, as it would for a knock or an impact.
 This gives ten features $f_1, \dots, f_{10}$ per clip.
 The RMS baseline instead uses a single feature, the clip's RMS amplitude $\sqrt{\frac{1}{L}\sum_n x[n]^2}$.
 
@@ -242,7 +242,7 @@ The implementation uses NumPy~\cite{harris2020numpy} and SciPy~\cite{virtanen202
 \end{figure}
 
 Figure~\ref{fig:speed} shows why speed has to be taken into account.
-As the shaft speeds up, the healthy machine's sound moves out of the lowest band: its median share falls from about 0.9 at 12~Hz to about 0.65 at 61~Hz.
+As the shaft speeds up, the healthy machine's sound moves out of the lowest band, and its median share falls from about 0.9 at 12~Hz to about 0.65 at 61~Hz.
 That change is much larger than the typical effect of a fault on this band, so the low band is useless for detection unless speed is held fixed.
 In the highest band (Fig.~\ref{fig:speed}b), healthy recordings at any one speed sit above most faulty recordings at that speed, but the healthy values at all speeds together span almost the whole faulty range.
 A pooled comparison sees only that spread.
@@ -321,7 +321,7 @@ With 9 calibration recordings (45 clips), the 95th percentile is itself uncertai
 Figure~\ref{fig:byfault} breaks the speed-matched results down by fault type.
 RAMMUS does best on misalignment (0.93) and on bearing cage and outer race faults (0.91 and 0.90).
 The RMS baseline is weakest on exactly those bearing faults (0.72 and 0.62), which change the spectrum's shape more than its overall level.
-Ball faults are the exception: they are the hardest fault for RAMMUS (0.69), and the RMS baseline does slightly better on them (0.74), although its range across splits is wide.
+Ball faults are the exception. They are the hardest fault for RAMMUS (0.69), and the RMS baseline does slightly better on them (0.74), although its range across splits is wide.
 
 \begin{table}[t]
 \centering
@@ -344,7 +344,7 @@ Bearing fault & Detector & 0 g & 6 g & 20 g & 35 g \\
 \end{table}
 
 Because every bearing fault was also recorded with extra mass on the rotor, a detector could in principle score well on bearing faults by noticing the imbalance instead of the bearing.
-Table~\ref{tab:mass} rules this out for RAMMUS on cage and outer race faults: with no added mass, it still reaches 0.89 on both, and its AUROC barely changes as mass is added.
+Table~\ref{tab:mass} rules this out for RAMMUS on cage and outer race faults. With no added mass, it still reaches 0.89 on both, and its AUROC barely changes as mass is added.
 The RMS baseline behaves differently.
 On cage and ball faults, its AUROC falls steadily as mass is added, reaching 0.58 and 0.54 at 35~g.
 With no added mass, ball faults are fairly easy for both detectors (0.87 for RMS and 0.79 for RAMMUS).
@@ -379,7 +379,7 @@ This fits our observation that some heavy-imbalance recordings contain a loud kn
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{spectrogram.pdf}
-\caption{Spectrograms of the first second of a healthy recording and of an outer race fault with no added mass, at nearly the same shaft speed. The red dashed lines mark the band whose median share set off the alarm (6.3--12.5~kHz). The difference, about 1 to 2~dB, is too small to see here; Fig.~\ref{fig:spectrum} shows it.}
+\caption{Spectrograms of the first second of a healthy recording and of an outer race fault with no added mass, at nearly the same shaft speed. The red dashed lines mark the band whose median share set off the alarm (6.3--12.5~kHz). The difference, about 1 to 2~dB, is too small to see here, but Fig.~\ref{fig:spectrum} shows it.}
 \label{fig:spectrogram}
 \end{figure*}
 
@@ -390,7 +390,7 @@ This fits our observation that some heavy-imbalance recordings contain a loud kn
 \label{fig:spectrum}
 \end{figure}
 
-Figures~\ref{fig:spectrogram} and~\ref{fig:spectrum} show a typical case: a healthy recording at 40.3~Hz and an outer race fault with no added mass at 40.6~Hz.
+Figures~\ref{fig:spectrogram} and~\ref{fig:spectrum} show a typical case, a healthy recording at 40.3~Hz next to an outer race fault with no added mass at 40.6~Hz.
 The spectrograms look almost the same.
 In the average spectra, the faulty recording sits 1 to 2~dB below the healthy one over most of the range above 6~kHz, In four of the recording's five clips, that is enough to put the median share of a band above 3~kHz between 2.8 and 3.9 standard deviations below the eight nearest healthy recordings, past the threshold of 2.75.
 
@@ -403,7 +403,7 @@ There, an earlier version of RAMMUS reached an AUROC of 0.67 (against 0.52 for R
 At eight new speeds, both detectors fell to 0.55, and RAMMUS flagged 38 of 50 healthy clips.
 With no healthy reference near the new speeds, the detector could not tell a change of speed from a fault.
 MAFAULDA has healthy recordings about every 1~Hz across the whole speed range, which is what makes speed matching possible.
-A deployed system would need the same: healthy reference recordings covering every speed at which the machine runs.
+A deployed system would need the same thing, healthy reference recordings covering every speed at which the machine runs.
 
 \textit{What the detector hears.}
 We expected bearing faults to show up as added high-frequency energy, either steady or in bursts, because that is how they appear in vibration signals~\cite{randall2011tutorial}.
