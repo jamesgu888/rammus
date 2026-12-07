@@ -63,6 +63,14 @@ def shaft_speed(name):
     return float(Path(name).stem)
 
 
+def imbalance_mass(name):
+    # mass added to the rotor: "overhang/cage_fault/20g/12.288.csv" -> "20g", "normal/12.288.csv" -> "0g"
+    for part in name.split("/"):
+        if part.endswith("g") and part[:-1].isdigit():
+            return part
+    return "0g"
+
+
 def cut_clips(signals):
     # cut each 5 s recording into five 1 s clips and measure both detectors' features on each
     clip_rms = []

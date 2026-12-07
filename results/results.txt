@@ -2,24 +2,40 @@
 Test clips: 55 healthy, 5215 faulty
 
 pooled
-  RMS     caught 12%, false alarms 0%, balanced accuracy 56%, AUROC 0.65
-  RAMMUS  caught 24%, false alarms 0%, balanced accuracy 62%, AUROC 0.75
+  RMS     cutoff 2.91, caught 12%, false alarms 0%, balanced accuracy 56%, AUROC 0.65, caught with no false alarms 12%
+  RAMMUS  cutoff 2.80, caught 24%, false alarms 0%, balanced accuracy 62%, AUROC 0.75, caught with no false alarms 34%
 
 speed-matched
-  RMS     caught 31%, false alarms 11%, balanced accuracy 60%, AUROC 0.75
-  RAMMUS  caught 55%, false alarms 5%, balanced accuracy 75%, AUROC 0.86
+  RMS     cutoff 2.45, caught 31%, false alarms 11%, balanced accuracy 60%, AUROC 0.75, caught with no false alarms 13%
+  RAMMUS  cutoff 2.75, caught 55%, false alarms 5%, balanced accuracy 75%, AUROC 0.86, caught with no false alarms 48%
 
-Band that set off speed-matched RAMMUS on the faults it caught:
-  median 6.3-12.5 kHz    1367
-  median 3.1-6.3 kHz     546
-  95th pct 6.3-12.5 kHz  338
-  95th pct 0.8-1.6 kHz   178
-  median 0.8-1.6 kHz     142
-  median 0-0.8 kHz       118
-  95th pct 3.1-6.3 kHz   109
-  95th pct 0-0.8 kHz     59
-  95th pct 1.6-3.1 kHz   18
-  median 1.6-3.1 kHz     2
+Measurement that set off speed-matched RAMMUS on the faults it caught:
+  median 6.3-12.5 kHz    below healthy  1206
+  median 3.1-6.3 kHz     below healthy  534
+  95th pct 6.3-12.5 kHz  above healthy  298
+  median 6.3-12.5 kHz    above healthy  161
+  median 0.8-1.6 kHz     above healthy  132
+  95th pct 0.8-1.6 kHz   above healthy  96
+  95th pct 0.8-1.6 kHz   below healthy  82
+  median 0-0.8 kHz       above healthy  67
+  95th pct 3.1-6.3 kHz   below healthy  61
+  median 0-0.8 kHz       below healthy  51
+  95th pct 3.1-6.3 kHz   above healthy  48
+  95th pct 6.3-12.5 kHz  below healthy  40
+  95th pct 0-0.8 kHz     above healthy  36
+  95th pct 0-0.8 kHz     below healthy  23
+  95th pct 1.6-3.1 kHz   below healthy  15
+  median 3.1-6.3 kHz     above healthy  12
+  median 0.8-1.6 kHz     below healthy  10
+  95th pct 1.6-3.1 kHz   above healthy  3
+  median 1.6-3.1 kHz     above healthy  2
+
+Most common reason for each fault type:
+  bearing ball_fault       caught  178, most often median 6.3-12.5 kHz above healthy (76)
+  bearing cage_fault       caught  599, most often median 3.1-6.3 kHz below healthy (246)
+  bearing outer_race       caught  581, most often median 6.3-12.5 kHz below healthy (432)
+  horizontal-misalignment  caught  725, most often median 6.3-12.5 kHz below healthy (558)
+  imbalance                caught  794, most often 95th pct 6.3-12.5 kHz above healthy (276)
 
 AUROC over 5 random splits, mean [min, max]
   pooled
@@ -36,3 +52,19 @@ AUROC over 5 random splits, mean [min, max]
     bearing outer_race        RMS 0.62 [0.52, 0.66]  RAMMUS 0.90 [0.85, 0.91]
     horizontal-misalignment   RMS 0.89 [0.86, 0.93]  RAMMUS 0.93 [0.90, 0.95]
     imbalance                 RMS 0.73 [0.70, 0.79]  RAMMUS 0.80 [0.78, 0.82]
+
+Bearing faults by mass added to the rotor, speed-matched AUROC (mean of 5 splits)
+                                       0g    6g   20g   35g
+    bearing ball_fault       RMS     0.87  0.73  0.63  0.54
+    bearing ball_fault       RAMMUS  0.79  0.65  0.64  0.62
+    bearing cage_fault       RMS     0.82  0.76  0.71  0.58
+    bearing cage_fault       RAMMUS  0.89  0.90  0.91  0.92
+    bearing outer_race       RMS     0.65  0.58  0.59  0.65
+    bearing outer_race       RAMMUS  0.89  0.87  0.89  0.94
+
+Example: healthy at 40.3 Hz, outer race fault (0 g) at 40.6 Hz
+  clip score 3.91, from median 6.3-12.5 kHz below healthy
+  clip score 3.26, from median 6.3-12.5 kHz below healthy
+  clip score 2.82, from median 3.1-6.3 kHz below healthy
+  clip score 3.77, from median 6.3-12.5 kHz below healthy
+  clip score 2.67, from median 6.3-12.5 kHz below healthy

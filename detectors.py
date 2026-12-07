@@ -22,12 +22,14 @@ def split_healthy(healthy_recordings, seed):
 
 
 def z_score(reference, value):
-    # how many standard deviations each measurement is from healthy; the biggest one is the score
+    # How many standard deviations each measurement is from healthy; the biggest one is the score.
+    # Also returns which measurement that was, and whether it was above or below healthy.
     mean = np.mean(reference, axis=0)
     std = np.std(reference, axis=0)
     keep = std > 0
-    z = np.abs(value[keep] - mean[keep]) / std[keep]
-    return np.max(z), np.flatnonzero(keep)[np.argmax(z)]
+    z = (value[keep] - mean[keep]) / std[keep]
+    biggest = np.argmax(np.abs(z))
+    return np.abs(z[biggest]), np.flatnonzero(keep)[biggest], z[biggest] > 0
 
 
 def score_clips(values, clips, clip_recording, recording_speed, reference, speed_matched):
@@ -36,15 +38,17 @@ def score_clips(values, clips, clip_recording, recording_speed, reference, speed
     # because a healthy machine sounds different at different speeds.
     scores = []
     flagged = []
+    above = []
     for i in clips:
         use = reference
         if speed_matched:
             distance = np.abs(recording_speed[reference] - recording_speed[clip_recording[i]])
             use = reference[np.argsort(distance)[:neighbours]]
-        score, feature = z_score(values[np.isin(clip_recording, use)], values[i])
+        score, feature, is_above = z_score(values[np.isin(clip_recording, use)], values[i])
         scores.append(score)
         flagged.append(feature)
-    return np.array(scores), np.array(flagged)
+        above.append(is_above)
+    return np.array(scores), np.array(flagged), np.array(above)
 
 
 def auroc(healthy_scores, faulty_scores):

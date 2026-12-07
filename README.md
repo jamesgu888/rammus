@@ -11,6 +11,7 @@ This project compares two detectors that learn only from healthy recordings.
 
 Both detectors compare each clip with healthy recordings at a similar shaft speed, because a healthy machine sounds different at different speeds.
 
+The write-up is in [paper/rammus.pdf](paper/rammus.pdf).
 See [docs/proposal.md](docs/proposal.md) for the original proposal, which used the MIMII DG dataset.
 
 ## Data
@@ -38,8 +39,15 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-`main.py` prints the results, saves them to `results/results.txt`, and shows and saves the figures in `results/`.
+`main.py` prints the results, saves them to `results/results.txt`, and shows and saves the figures in `results/` (PDF for the paper, PNG for viewing).
 Close each plot window to continue to the next one.
+
+To rebuild the paper after rerunning `main.py` (needs [Tectonic](https://tectonic-typesetting.github.io), `brew install tectonic`):
+
+```sh
+cd paper
+tectonic rammus.tex
+```
 
 ## Code
 
@@ -48,7 +56,8 @@ Close each plot window to continue to the next one.
 - `rms.py` is the baseline detector's feature: the clip's RMS amplitude.
 - `rammus.py` is the RAMMUS detector's features: the FFT, the band shares, and their median and 95th percentile.
 - `detectors.py` is shared by both: it splits the healthy recordings, scores clips against them, and computes AUROC.
-- `plots.py` draws the figures.
+- `plots.py` draws the figures, sized for the paper.
+- `paper/rammus.tex` and `paper/references.bib` are the paper, and `paper/rammus.pdf` is the compiled version.
 
 ## Results
 
@@ -61,6 +70,7 @@ AUROC, mean over 5 random splits of the healthy recordings (0.5 is a coin flip, 
 
 By fault type (speed-matched): bearing cage 0.91, bearing outer race 0.90, misalignment 0.93, imbalance 0.80, bearing ball 0.69.
 RMS only wins on ball faults.
+Most alarms come from a slightly smaller share of power above 3 kHz than healthy recordings at the same speed have.
 
 ## Caveats
 

@@ -1,0 +1,450 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{siunitx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/}}
+\sisetup{detect-all}
+
+\begin{document}
+
+\title{RAMMUS: Detecting Faults in a Rotating Machine\\from Microphone Recordings with Speed-Matched\\Band-Energy Features}
+
+\author{\IEEEauthorblockN{James Gu, Tristan Zhu, and Jeffrey Li}
+\IEEEauthorblockA{Department of Electrical Engineering, Stanford University\\
+EE102A Final Project, Autumn 2026}}
+
+\maketitle
+
+\begin{abstract}
+We ask whether a single microphone can tell a faulty rotating machine from a healthy one when the detector has only ever heard the healthy machine.
+Our detector, RAMMUS, takes short-time Fourier transforms of each one-second clip, measures the share of power in five octave-spaced bands, and summarizes each share by its median and 95th percentile over the clip.
+A clip's score is the largest absolute $z$-score of these ten features relative to healthy recordings made at the closest shaft speeds.
+On the microphone channel of the MAFAULDA database (1092 recordings, 49 of them healthy, shaft speeds from 12 to 62~Hz), RAMMUS reaches an AUROC of 0.85 (range 0.81 to 0.87 over five random splits), compared with 0.74 for a baseline that uses only the clip's RMS amplitude.
+Comparing against healthy recordings at a similar speed matters as much as the choice of features: without it, the two detectors drop to 0.73 and 0.66.
+RAMMUS is strongest on bearing cage and outer race faults (0.91 and 0.90) and shaft misalignment (0.93), and weakest on bearing ball faults (0.69), the one fault type where the RMS baseline does better.
+Most alarms come from a drop in the steady share of power above 3~kHz rather than from added high-frequency bursts.
+\end{abstract}
+
+\section{Introduction}
+
+Motors, pumps, and fans fail gradually, and most of the warning signs are mechanical: a worn bearing, a shaft that is slightly out of line, a rotor that is out of balance.
+The standard way to catch these is to bolt accelerometers to the machine and analyze the vibration~\cite{randall2011tutorial,lei2020review}.
+Accelerometers work well, but they have to be mounted on each machine, close to the part being watched.
+A microphone is cheap and does not need to touch anything, so it is natural to ask how much of the same information reaches the air.
+
+Two things make this harder than it sounds.
+First, faults are rare and varied, so in practice there are plenty of recordings of a healthy machine and few or none of the failure that will eventually happen.
+A useful detector should therefore learn from healthy recordings alone and flag anything that does not sound like them, which is the setting of anomaly detection~\cite{chandola2009anomaly} and of recent acoustic benchmarks~\cite{koizumi2020dcase}.
+Second, a healthy machine does not always sound the same.
+Its sound changes with speed and load, and those changes can easily be larger than the change caused by a fault.
+In a pilot study on the MIMII DG bearing recordings~\cite{dohi2022mimiidg}, an earlier version of our detector did reasonably at the shaft speeds it was trained on and fell to chance at new speeds, while flagging most healthy clips as faulty (Section~\ref{sec:discussion}).
+
+This paper describes RAMMUS (Rotational Anomaly Monitoring in Motors Using Sound), a deliberately simple detector built from tools covered in an introductory signals course: sampling and anti-aliasing, the discrete Fourier transform, windowing, and the short-time Fourier transform.
+We make three contributions.
+\begin{itemize}
+\item We describe a detector based on band-energy shares that has ten features, no trained model, and reports which feature set off each alarm.
+\item We show on the MAFAULDA database~\cite{mafaulda} that comparing each clip with healthy recordings at a similar shaft speed matters as much as the choice of features, for our detector and for an RMS baseline.
+\item We break the results down by fault type and by the mass added to the rotor, and look at which features trigger the alarms.
+This shows what the detector is responding to, which turned out to differ from what we expected.
+\end{itemize}
+All code is available at \url{https://github.com/jamesgu888/rammus}, and every MAFAULDA result and figure in Section~\ref{sec:results} is produced by running one script.
+
+\section{Related Work}
+
+\textit{Vibration-based diagnostics.}
+Rolling-element bearing faults have been studied mostly through vibration.
+A defect on a race or ball produces a short impact each time it is struck, at a rate set by the bearing geometry and the shaft speed, and each impact rings the structure at its resonances, typically in the kilohertz range~\cite{randall2011tutorial}.
+Envelope analysis and spectral kurtosis~\cite{antoni2006sk} are designed to find these repeated transients.
+The Case Western Reserve University data have become the standard benchmark for such methods~\cite{smith2015cwru}.
+Machine learning methods now dominate the literature, mostly in the supervised setting where labeled examples of each fault are available~\cite{lei2020review}.
+
+\textit{MAFAULDA.}
+The Machinery Fault Database from UFRJ~\cite{mafaulda} contains recordings from a fault simulator with accelerometers, a tachometer, and a microphone.
+Most published work on it trains supervised classifiers on the vibration channels.
+Pestana-Viana et al.\ studied which features to feed a neural network~\cite{pestana2016feature}, and Marins et al.\ reported 98.5\% classification accuracy with similarity-based modeling~\cite{marins2018sbm}.
+These results answer a different question from ours, because they use contact sensors and train on examples of every fault class.
+
+\textit{Acoustic anomaly detection.}
+The MIMII dataset~\cite{purohit2019mimii} and the DCASE 2020 Task~2 challenge~\cite{koizumi2020dcase} framed machine monitoring from sound as unsupervised anomaly detection, with autoencoders on log-mel spectrograms as the baseline.
+MIMII DG~\cite{dohi2022mimiidg} added deliberate shifts in operating conditions, such as speed, between training and test, precisely because detectors trained under one condition raise false alarms under another.
+
+\textit{Handling speed.}
+In vibration analysis, the usual way to remove the effect of speed is order tracking, which resamples the signal so that frequency is measured in multiples of the shaft rate~\cite{fyfe1997order}.
+We take a simpler route that does not change the signal: we compare each clip only with healthy recordings made at nearby speeds.
+
+\section{Data}
+\label{sec:data}
+
+MAFAULDA was recorded on a SpectraQuest Machinery Fault Simulator, in which a 0.25~hp DC motor turns a 16~mm shaft carrying a rotor, supported by two bearings 390~mm apart~\cite{mafaulda}.
+Each recording lasts 5~s and is sampled at 50~kHz, and the shaft speed is held fixed during a recording.
+The database provides eight channels per recording: a tachometer, three accelerometer axes at each bearing, and a Shure SM81 microphone rated for 20~Hz to 20~kHz.
+We use only the microphone.
+Each file is named after the shaft's rotation frequency, which we use as the known shaft speed.
+
+We use four of the database's archives (Table~\ref{tab:data}).
+The 49 healthy recordings cover speeds from 737 to 3686~rpm (12.3 to 61.4~Hz) in steps of about 1~Hz.
+Imbalance is created by adding 6 to 35~g to the rotor, and horizontal misalignment by shifting the motor shaft by 0.5 to 2.0~mm.
+The bearing faults use three defective bearings in the overhang position, on the far side of the rotor from the motor, and each was recorded with 0, 6, 20, or 35~g added to the rotor.
+We left out the vertical misalignment and underhang bearing archives to keep the download manageable.
+The database web page names the three overhang defects inconsistently between its summary and its detailed listing, so we use the folder names in the archive (ball, cage, outer race) and note that the mapping to physical defects is not certain.
+
+\begin{table}[t]
+\centering
+\caption{The MAFAULDA recordings we use. Each 5~s recording gives five 1~s clips.}
+\label{tab:data}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Condition & Severity & Recordings & Clips \\
+\midrule
+Healthy & & 49 & 245 \\
+Imbalance & 6--35 g & 333 & 1665 \\
+Horizontal misalignment & 0.5--2.0 mm & 197 & 985 \\
+Bearing, ball & 0--35 g added & 137 & 685 \\
+Bearing, cage & 0--35 g added & 188 & 940 \\
+Bearing, outer race & 0--35 g added & 188 & 940 \\
+\midrule
+Total & & 1092 & 5460 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textit{Preprocessing.}
+In the raw healthy recordings we inspected, a narrow tone at 22.0~kHz carries more than 80\% of the microphone signal's power.
+It lies above the microphone's rated range, and we believe it is electrical pickup rather than sound from the machine.
+We low-pass filter and downsample each recording by a factor of two to $f_s = 25$~kHz with a polyphase filter (\texttt{scipy.signal.resample\_poly}~\cite{virtanen2020scipy}), which removes the tone and sets the Nyquist frequency to 12.5~kHz.
+The filter matters: without it, the 22.0~kHz tone would alias to $25 - 22.0 = 3.0$~kHz and land inside one of our bands~\cite{oppenheim2010dtsp}.
+We then cut each recording into five non-overlapping clips of $L = 25{,}000$ samples (1~s).
+
+\section{Method}
+\label{sec:method}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=1.05cm, text width=1.62cm, inner sep=2pt},
+  arrow/.style={-{Stealth[length=1.6mm]}, semithick},
+  node distance=0.42cm]
+\node[box] (mic) {Microphone\\5~s at 50~kHz};
+\node[box, right=of mic] (down) {Low-pass and\\downsample\\to 25~kHz};
+\node[box, right=of down] (clip) {Cut into\\1~s clips};
+\node[box, right=of clip] (stft) {STFT\\Hann, $N{=}1024$\\$H{=}512$};
+\node[box, right=of stft] (share) {Share of power\\in 5 bands,\\per frame};
+\node[box, right=of share] (feat) {Median and\\95th pct.\\(10 features)};
+\node[box, right=of feat] (z) {$z$-scores vs.\ 8\\healthy recs.\\at nearest speed};
+\node[box, right=of z] (alarm) {Score $=\max|z_j|$\\alarm if\\score $>\tau$};
+\node[box, below=0.38cm of share] (rms) {RMS amplitude\\(1 feature)};
+\node[font=\footnotesize, above=0.32cm of z] (speed) {shaft speed};
+\draw[arrow] (mic) -- (down);
+\draw[arrow] (down) -- (clip);
+\draw[arrow] (clip) -- (stft);
+\draw[arrow] (stft) -- (share);
+\draw[arrow] (share) -- (feat);
+\draw[arrow] (feat) -- (z);
+\draw[arrow] (z) -- (alarm);
+\draw[arrow] (speed) -- (z);
+\draw[arrow, dashed] (clip.south) |- (rms.west);
+\draw[arrow, dashed] (rms.east) -| (z.south);
+\end{tikzpicture}
+\caption{The RAMMUS pipeline (solid arrows). The RMS baseline (dashed) replaces the spectral features with the clip's RMS amplitude and is scored the same way.}
+\label{fig:pipeline}
+\end{figure*}
+
+Figure~\ref{fig:pipeline} shows the whole pipeline.
+Both detectors turn a clip into a short feature vector, compare it with features from healthy clips, and raise an alarm when the clip is too far from healthy.
+They differ only in the features.
+
+\subsection{Short-time spectrum}
+
+Let $x[n]$, $n = 0, \dots, L-1$, be a clip with its mean removed.
+We split it into frames of $N = 1024$ samples (41~ms) with a hop of $H = 512$ samples, multiply each frame by a Hann window $w[n]$, and take its DFT~\cite{allen1977stft}:
+\begin{equation}
+X_m[k] = \sum_{n=0}^{N-1} w[n]\, x[n + mH]\, e^{-j 2\pi k n / N},
+\end{equation}
+for frames $m = 0, \dots, M-1$, where $M = \lfloor (L - N)/H \rfloor + 1 = 47$.
+The power in bin $k$ is $P_m[k] = |X_m[k]|^2$ for $k = 0, \dots, N/2$, with bins $f_s/N \approx 24.4$~Hz apart.
+Without a window, each frame would be cut off abruptly at its ends, and energy from the strong components below 1~kHz would leak into distant bins through sidelobes that are only 13~dB down.
+The Hann window lowers the highest sidelobe to about 31~dB down, and its sidelobes fall off much faster~\cite{harris1978windows}, so the higher bands measure their own energy and not leakage from below.
+
+\subsection{Band shares}
+
+We group the bins into five bands with edges at 0, 0.78, 1.56, 3.13, 6.25, and 12.5~kHz.
+Above the first band, each band is one octave wide, and every edge falls exactly on a bin (bins 32, 64, 128, and 256).
+For band $b$ with bin set $\mathcal{K}_b$, the share of frame $m$'s power is
+\begin{equation}
+s_{m,b} = \frac{\sum_{k \in \mathcal{K}_b} P_m[k]}{\sum_{k=0}^{N/2} P_m[k]},
+\end{equation}
+so the five shares of each frame add up to one.
+Scaling the clip by a constant scales every $P_m[k]$ by the same amount and leaves the shares unchanged, so the features ignore microphone gain and distance and respond only to the shape of the spectrum.
+
+\subsection{Clip features}
+
+A clip's 47 frames give 47 values of each share.
+We keep two numbers per band: the median over frames, which tracks the steady sound, and the 95th percentile, which rises when a band gets briefly louder in a few frames, as it would for a knock or an impact.
+This gives ten features $f_1, \dots, f_{10}$ per clip.
+The RMS baseline instead uses a single feature, the clip's RMS amplitude $\sqrt{\frac{1}{L}\sum_n x[n]^2}$.
+
+\subsection{Scoring against healthy recordings}
+
+For a clip $c$, let $\mathcal{R}(c)$ be the set of healthy reference clips to compare against, and let $\mu_j$ and $\sigma_j$ be the mean and standard deviation of feature $j$ over $\mathcal{R}(c)$.
+The clip's score is
+\begin{equation}
+S(c) = \max_j \left| \frac{f_j(c) - \mu_j}{\sigma_j} \right|,
+\end{equation}
+the number of standard deviations by which its most unusual feature departs from healthy.
+We also record which feature attains the maximum and whether it was above or below the healthy mean, so every alarm comes with a reason.
+For the RMS baseline, $S(c)$ is the absolute $z$-score of its single feature.
+
+We compare two choices of $\mathcal{R}(c)$.
+In the \emph{pooled} version, $\mathcal{R}(c)$ contains the clips of all healthy reference recordings, whatever their speed.
+In the \emph{speed-matched} version, $\mathcal{R}(c)$ contains only the clips of the $K = 8$ reference recordings whose shaft speeds are closest to clip $c$'s, which is 40 clips.
+With 29 reference recordings spread over about 49~Hz, the eight nearest usually lie within about 7~Hz of the clip's speed.
+
+\subsection{Alarm threshold}
+
+The alarm threshold $\tau$ is the 95th percentile of the scores of healthy calibration clips, scored exactly like test clips.
+This targets a false alarm rate of about 5\% and is set without looking at any faulty recording, as it would have to be in practice.
+
+\section{Experimental Setup}
+
+We split the 49 healthy recordings at random into 29 reference, 9 calibration, and 11 test recordings.
+The split is by recording, never by clip, so no test clip comes from a recording that the detector learned from or calibrated on.
+All 1043 faulty recordings are used for testing only.
+Each split therefore has 55 healthy and 5215 faulty test clips.
+We repeat the experiment with five random splits and report the mean, minimum, and maximum.
+
+Our main metric is the area under the ROC curve (AUROC), the probability that a randomly chosen faulty clip scores higher than a randomly chosen healthy one, with ties counted as one half~\cite{hanley1982auc,fawcett2006roc}.
+It does not depend on the threshold or on the ratio of faulty to healthy clips, which is about 95 to 1 here, so a detector that called everything faulty would have 99\% accuracy but an AUROC of 0.5.
+For the first split, we also report the detection rate, the false alarm rate, and their balanced accuracy, $\frac{1}{2}(\text{detection rate} + 1 - \text{false alarm rate})$, at the threshold $\tau$.
+With 55 healthy test clips, one false alarm moves the false alarm rate by 1.8 percentage points.
+
+The implementation uses NumPy~\cite{harris2020numpy} and SciPy~\cite{virtanen2020scipy}.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{The healthy sound depends on speed}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{speed_dependence.pdf}
+\caption{Median share of power in two bands against shaft speed, one dot per recording (averaged over its five clips). (a)~The low band's share falls from about 0.9 to 0.65 as speed rises, and the faulty recordings follow the same curve. (b)~Above about 25~Hz, healthy recordings sit near the top of the faulty cloud at the same speed, but their spread over all speeds covers most of it. To show the healthy recordings clearly, the axes leave out 13 faulty recordings in (a) and 66 in (b).}
+\label{fig:speed}
+\end{figure}
+
+Figure~\ref{fig:speed} shows why speed has to be taken into account.
+As the shaft speeds up, the healthy machine's sound moves out of the lowest band: its median share falls from about 0.9 at 12~Hz to about 0.65 at 61~Hz.
+That change is much larger than the typical effect of a fault on this band, so the low band is useless for detection unless speed is held fixed.
+In the highest band (Fig.~\ref{fig:speed}b), healthy recordings at any one speed sit above most faulty recordings at that speed, but the healthy values at all speeds together span almost the whole faulty range.
+A pooled comparison sees only that spread.
+
+\subsection{Overall detection}
+
+\begin{table*}[t]
+\centering
+\caption{AUROC on test clips, mean [minimum, maximum] over five random splits of the healthy recordings. 0.5 is chance and 1.0 is perfect.}
+\label{tab:auroc}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{Pooled reference} & \multicolumn{2}{c}{Speed-matched reference ($K=8$)} \\
+\cmidrule(lr){2-3} \cmidrule(l){4-5}
+Faults & RMS & RAMMUS & RMS & RAMMUS \\
+\midrule
+All faults & 0.66 [0.64, 0.70] & 0.73 [0.69, 0.76] & 0.74 [0.67, 0.78] & \textbf{0.85} [0.81, 0.87] \\
+\addlinespace
+Bearing, ball & 0.62 [0.56, 0.69] & 0.53 [0.45, 0.61] & \textbf{0.74} [0.57, 0.79] & 0.69 [0.61, 0.74] \\
+Bearing, cage & 0.59 [0.52, 0.68] & 0.66 [0.61, 0.70] & 0.72 [0.59, 0.76] & \textbf{0.91} [0.84, 0.93] \\
+Bearing, outer race & 0.57 [0.56, 0.61] & 0.80 [0.77, 0.83] & 0.62 [0.52, 0.66] & \textbf{0.90} [0.85, 0.91] \\
+Horizontal misalignment & 0.78 [0.75, 0.81] & 0.89 [0.87, 0.91] & 0.89 [0.86, 0.93] & \textbf{0.93} [0.90, 0.95] \\
+Imbalance & 0.69 [0.67, 0.72] & 0.70 [0.66, 0.76] & 0.73 [0.70, 0.79] & \textbf{0.80} [0.78, 0.82] \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\columnwidth]{roc.pdf}
+\caption{ROC curves for the first split, all fault types together. AUROC in parentheses.}
+\label{fig:roc}
+\end{figure}
+
+Table~\ref{tab:auroc} gives the main results.
+With speed matching, RAMMUS reaches an AUROC of 0.85, against 0.74 for the RMS baseline, and it is ahead on every one of the five splits.
+Speed matching helps both detectors by about the same amount (0.73 to 0.85 for RAMMUS, 0.66 to 0.74 for RMS), so the comparison with nearby speeds and the choice of features contribute roughly equally.
+
+The ROC curves in Fig.~\ref{fig:roc} show where the difference comes from.
+Even with no false alarms at all, speed-matched RAMMUS detects 48\% of the faulty clips, against 34\% for pooled RAMMUS and 12 to 13\% for the RMS detectors.
+The curves are staircases with large steps because there are only 55 healthy test clips.
+
+\begin{table}[t]
+\centering
+\caption{Performance at the alarm threshold $\tau$ (95th percentile of healthy calibration scores), first split.}
+\label{tab:threshold}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Reference & Detector & $\tau$ & Detected & False alarms & Bal.\ acc. \\
+\midrule
+\multirow{2}{*}{Pooled} & RMS & 2.91 & 12\% & 0\% & 56\% \\
+& RAMMUS & 2.80 & 24\% & 0\% & 62\% \\
+\addlinespace
+\multirow{2}{*}{Speed-matched} & RMS & 2.45 & 31\% & 11\% & 60\% \\
+& RAMMUS & 2.75 & 55\% & 5\% & 75\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:threshold} shows what happens at the threshold.
+Speed-matched RAMMUS detects 55\% of faulty clips at a 5\% false alarm rate, which is what the calibration was meant to give.
+The other detectors miss the target in one direction or the other.
+The pooled detectors raise no false alarms but catch at most a quarter of the faults, and speed-matched RMS raises 11\% false alarms.
+With 9 calibration recordings (45 clips), the 95th percentile is itself uncertain, so these rates move from split to split.
+
+\subsection{Fault types}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{auroc_by_fault.pdf}
+\caption{AUROC by fault type with speed matching. Bars show the mean over five splits and whiskers the minimum and maximum.}
+\label{fig:byfault}
+\end{figure}
+
+Figure~\ref{fig:byfault} breaks the speed-matched results down by fault type.
+RAMMUS does best on misalignment (0.93) and on bearing cage and outer race faults (0.91 and 0.90).
+The RMS baseline is weakest on exactly those bearing faults (0.72 and 0.62), which change the spectrum's shape more than its overall level.
+Ball faults are the exception: they are the hardest fault for RAMMUS (0.69), and the RMS baseline does slightly better on them (0.74), although its range across splits is wide.
+
+\begin{table}[t]
+\centering
+\caption{Speed-matched AUROC for bearing faults by the mass added to the rotor, mean over five splits.}
+\label{tab:mass}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Bearing fault & Detector & 0 g & 6 g & 20 g & 35 g \\
+\midrule
+\multirow{2}{*}{Ball} & RMS & \textbf{0.87} & 0.73 & 0.63 & 0.54 \\
+& RAMMUS & 0.79 & 0.65 & 0.64 & 0.62 \\
+\addlinespace
+\multirow{2}{*}{Cage} & RMS & 0.82 & 0.76 & 0.71 & 0.58 \\
+& RAMMUS & \textbf{0.89} & 0.90 & 0.91 & 0.92 \\
+\addlinespace
+\multirow{2}{*}{Outer race} & RMS & 0.65 & 0.58 & 0.59 & 0.65 \\
+& RAMMUS & \textbf{0.89} & 0.87 & 0.89 & 0.94 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Because every bearing fault was also recorded with extra mass on the rotor, a detector could in principle score well on bearing faults by noticing the imbalance instead of the bearing.
+Table~\ref{tab:mass} rules this out for RAMMUS on cage and outer race faults: with no added mass, it still reaches 0.89 on both, and its AUROC barely changes as mass is added.
+The RMS baseline behaves differently.
+On cage and ball faults, its AUROC falls steadily as mass is added, reaching 0.58 and 0.54 at 35~g.
+With no added mass, ball faults are fairly easy for both detectors (0.87 for RMS and 0.79 for RAMMUS).
+They only become hard once the rotor also carries extra mass.
+
+\subsection{What sets off the alarms}
+
+\begin{table}[t]
+\centering
+\caption{Faulty clips detected by speed-matched RAMMUS at the threshold (first split), and the feature that most often produced the score.}
+\label{tab:reasons}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Fault & Detected & Most common reason \\
+\midrule
+Bearing, ball & 26\% & 6.3--12.5 kHz median above healthy \\
+Bearing, cage & 64\% & 3.1--6.3 kHz median below healthy \\
+Bearing, outer race & 62\% & 6.3--12.5 kHz median below healthy \\
+Misalignment & 74\% & 6.3--12.5 kHz median below healthy \\
+Imbalance & 48\% & 6.3--12.5 kHz 95th pct.\ above healthy \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Since each score comes from a single feature, we can count which features set off the alarms.
+Of the 2877 faulty clips that speed-matched RAMMUS flagged in the first split, 42\% were flagged because the median share of the 6.3--12.5~kHz band was \emph{below} healthy, and another 19\% because the median share of the 3.1--6.3~kHz band was below healthy.
+In other words, most faults make the steady sound slightly darker, with relatively less power above 3~kHz.
+The 95th-percentile features matter mainly for imbalance (Table~\ref{tab:reasons}), where the most common reason is a high-band 95th percentile \emph{above} healthy.
+This fits our observation that some heavy-imbalance recordings contain a loud knock once per revolution, which raises a few frames without moving the median.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{spectrogram.pdf}
+\caption{Spectrograms of the first second of a healthy recording and of an outer race fault with no added mass, at nearly the same shaft speed. The red dashed lines mark the band whose median share set off the alarm (6.3--12.5~kHz). The difference, about 1 to 2~dB, is too small to see here; Fig.~\ref{fig:spectrum} shows it.}
+\label{fig:spectrogram}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{spectrum.pdf}
+\caption{Average spectra of the two recordings in Fig.~\ref{fig:spectrogram}, normalized by total power. Dotted lines are band edges. The shaded band is the one that set off the alarm.}
+\label{fig:spectrum}
+\end{figure}
+
+Figures~\ref{fig:spectrogram} and~\ref{fig:spectrum} show a typical case: a healthy recording at 40.3~Hz and an outer race fault with no added mass at 40.6~Hz.
+The spectrograms look almost the same.
+In the average spectra, the faulty recording sits 1 to 2~dB below the healthy one over most of the range above 6~kHz, In four of the recording's five clips, that is enough to put the median share of a band above 3~kHz between 2.8 and 3.9 standard deviations below the eight nearest healthy recordings, past the threshold of 2.75.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\textit{Why speed matching matters.}
+Our first attempt used the bearing section of MIMII DG~\cite{dohi2022mimiidg}, as planned in our project proposal.
+There, an earlier version of RAMMUS reached an AUROC of 0.67 (against 0.52 for RMS) at the shaft speeds it was trained on.
+At eight new speeds, both detectors fell to 0.55, and RAMMUS flagged 38 of 50 healthy clips.
+With no healthy reference near the new speeds, the detector could not tell a change of speed from a fault.
+MAFAULDA has healthy recordings about every 1~Hz across the whole speed range, which is what makes speed matching possible.
+A deployed system would need the same: healthy reference recordings covering every speed at which the machine runs.
+
+\textit{What the detector hears.}
+We expected bearing faults to show up as added high-frequency energy, either steady or in bursts, because that is how they appear in vibration signals~\cite{randall2011tutorial}.
+On this microphone, the most common signature was the opposite, a slightly smaller share of power above 3~kHz.
+Because the features are shares, a drop in the top band could mean either that high-frequency sound fell or that low-frequency sound grew, and the shares alone cannot tell these apart.
+We also cannot separate the effect of the defect from the effect of removing the healthy bearing and installing a defective one, which may change the rig's sound in other ways.
+The detector is clearly picking up a real and consistent difference between the healthy and faulty recordings, but we would not claim from this data that it is the sound of the defect itself.
+
+\textit{Limitations.}
+Several things limit how far these results generalize.
+\begin{itemize}
+\item There are only 49 healthy recordings, and each split tests on 11 of them.
+This is why the results vary from split to split (0.81 to 0.87 for RAMMUS), and why the ROC curves are coarse.
+\item Clips from the same recording are not independent, so the effective number of test cases is closer to the number of recordings than to the number of clips.
+\item Everything comes from one machine, one microphone position, and a quiet lab.
+Real factories add background noise, which MIMII mixes in on purpose~\cite{purohit2019mimii}.
+\item File dates suggest that some fault conditions, such as misalignment, were recorded on different days from the healthy recordings.
+Any change in the setup between sessions would look like a fault to our detector.
+\item We chose the bands, the frame length, the clip length, and $K$ while developing on this same data, with no separate held-out dataset, so the numbers may be somewhat optimistic.
+\item The detector needs the shaft speed.
+Many industrial drives report it, but without it only the pooled results (0.73) apply.
+\end{itemize}
+
+\textit{Possible improvements.}
+The shaft speed could be estimated from the audio itself, from the spectral peak at the rotation frequency.
+Order tracking~\cite{fyfe1997order} would let one model cover all speeds instead of relying on nearby recordings.
+A score that combines all ten features and accounts for how they move together could catch faults that shift several bands a little each.
+Finally, the underhang bearing and vertical misalignment archives would extend the test to more fault types.
+
+\section{Conclusion}
+
+A single microphone, ten band-energy features, and a comparison with healthy recordings at a similar speed detect most of the faults in MAFAULDA, with an AUROC of 0.85 against 0.74 for overall loudness.
+The comparison at matched speed was as important as the features themselves, and our pilot on MIMII DG shows what happens without it.
+Because each alarm comes from a single feature, the detector also says what changed.
+Here it mostly showed that faulty recordings carry relatively less power above 3~kHz, which is not what we expected and is worth testing on other machines.
+
+\section*{Acknowledgments}
+
+We thank the EE102A teaching staff for their guidance, and the Signals, Multimedia, and Telecommunications Laboratory at UFRJ for making MAFAULDA publicly available.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
